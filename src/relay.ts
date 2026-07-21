@@ -56,6 +56,7 @@ import { defaultSessionCatalogPath, SessionCatalog } from "./session-catalog.ts"
 import { BrowserControlSessions } from "./session-manager.ts"
 import { RecordingRelay } from "./recording-relay.ts"
 import { appendManagedRelayProcessLog } from "./relay-log.ts"
+import { remoteCdpEndpoint } from "./remote-cdp.ts"
 import { boundedToken, runtimeFailureKind, summarizeDiagnosticUrl, summarizeRuntimeEvaluate } from "./runtime-diagnostics.ts"
 import { resolveTargetInfoTarget, shouldExposeChildTarget, TargetRegistry, type RootTargetChange, type TargetOwnershipChange } from "./target-registry.ts"
 import { browserControlVersion } from "./version.ts"
@@ -148,6 +149,8 @@ const makeRelay = Effect.fnUntraced(function* (options: {
   const releaseTargetGraceMs = Math.max(0, options.releaseTargetGraceMs ?? 10_000)
   const browserId = crypto.randomUUID()
   const endpointUrl = `http://${formatHostForUrl(host)}:${port}`
+  const remoteCdp = remoteCdpEndpoint()
+  const sandboxEndpointUrl = remoteCdp ?? endpointUrl
   const allowAnyChromeExtension = browserControlVersion === "0.0.0-dev"
   const sessionCatalog = options.sessionCatalogPath === null
     ? undefined
@@ -335,21 +338,25 @@ const makeRelay = Effect.fnUntraced(function* (options: {
     }
   }
   const sessions: BrowserControlSessions = new BrowserControlSessions(
-    endpointUrl,
+    sandboxEndpointUrl,
     (id) =>
       new ExecuteSandbox({
-        endpointUrl,
+        endpointUrl: sandboxEndpointUrl,
         sessionId: id,
         onDefaultTargetChange: (target) => {
           sessions.updateTarget(id, target)
         },
-        requestHandoff: ({ message, timeoutMs, target, start, cancelStart }) => requestHandoff({
-          sessionId: id,
-          message,
-          timeoutMs,
-          target,
-          ...(start ? { start } : {}),
-          ...(cancelStart ? { cancelStart } : {}),
+        // Handoff requires the extension's in-page WAIT UI; unavailable when
+        // the sandbox connects to a remote CDP endpoint directly.
+        ...(remoteCdp ? {} : {
+          requestHandoff: ({ message, timeoutMs, target, start, cancelStart }) => requestHandoff({
+            sessionId: id,
+            message,
+            timeoutMs,
+            target,
+            ...(start ? { start } : {}),
+            ...(cancelStart ? { cancelStart } : {}),
+          }),
         }),
       }),
     {
@@ -385,7 +392,9 @@ const makeRelay = Effect.fnUntraced(function* (options: {
       onTargetOwnershipChange: (change) => {
         reconcileTargetOwnership(change)
       },
-      onReleaseRelayTarget: (targetId) => releaseRelayTarget(targetId),
+      // In remote CDP mode the sandbox closes its own pages directly; there is
+      // no extension tab to remove, so skip the release grace wait.
+      onReleaseRelayTarget: (targetId) => remoteCdp ? Effect.void : releaseRelayTarget(targetId),
       onSessionsChanged: async (entries) => {
         if (catalogWritesEnabled) await sessionCatalog?.save(entries)
       },

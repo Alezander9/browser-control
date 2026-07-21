@@ -9,6 +9,7 @@ import { createDoctorReport, formatDoctorReport } from "./doctor.ts"
 import { runMcpServer } from "./mcp.ts"
 import * as RelayClient from "./relay-client.ts"
 import * as RelayLifecycle from "./relay-lifecycle.ts"
+import { remoteCdpEndpoint } from "./remote-cdp.ts"
 import type { ExecuteAftermath, ExecuteLogEntry, ExecuteResponse, NetworkStatusResponse, NetworkStopResponse } from "./relay-schema.ts"
 import { startRelay } from "./relay.ts"
 import { defaultJournalBaseDir, formatJournalEntry, readJournalEntries } from "./session-journal.ts"
@@ -63,6 +64,7 @@ const ensureCliRelay = Effect.fnUntraced(function* () {
 const ensureCliRelayAndExtension = Effect.fnUntraced(function* () {
   const relay = yield* RelayClient.Service
   const readiness = yield* ensureCliRelay()
+  if (remoteCdpEndpoint()) return
   yield* RelayLifecycle.ensureExtensionConnected({ relay, waitForReconnect: readiness.started })
 })
 

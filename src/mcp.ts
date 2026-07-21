@@ -8,6 +8,7 @@ import type { JsonObject } from "./protocol.ts"
 import { getObject, parseTargetSelection } from "./relay-helpers.ts"
 import * as RelayClient from "./relay-client.ts"
 import * as RelayLifecycle from "./relay-lifecycle.ts"
+import { remoteCdpEndpoint } from "./remote-cdp.ts"
 import { browserControlVersion } from "./version.ts"
 
 const packageRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
@@ -54,7 +55,7 @@ function makeToolSpecs(relay: RelayClient.Interface, currentSession: CurrentSess
       idempotent: false,
       handle: (input) => Effect.gen(function* () {
         const args = yield* Effect.try(() => parseExecuteArguments(input))
-        yield* RelayLifecycle.ensureExtensionConnected({ relay, waitForReconnect: true })
+        if (!remoteCdpEndpoint()) yield* RelayLifecycle.ensureExtensionConnected({ relay, waitForReconnect: true })
         const sessionId = args.session ?? currentSession.id
         const result = yield* relay.execute({
           sessionId,
@@ -235,7 +236,7 @@ function makeToolSpecs(relay: RelayClient.Interface, currentSession: CurrentSess
           }
           currentSession.established = true
         }
-        yield* RelayLifecycle.ensureExtensionConnected({ relay, waitForReconnect: true })
+        if (!remoteCdpEndpoint()) yield* RelayLifecycle.ensureExtensionConnected({ relay, waitForReconnect: true })
         const content = optionalStringField(object, "content")
         if (content !== undefined && content !== "embed" && content !== "omit") {
           return yield* Effect.fail(new Error("content must be embed or omit"))
